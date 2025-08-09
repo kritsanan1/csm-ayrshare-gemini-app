@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { TouchableOpacity, ActivityIndicator, StyleSheet, ViewStyle, TextStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -42,7 +41,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const getButtonStyle = () => {
     const baseStyle = [styles.button, styles[size]];
-    
+
     switch (variant) {
       case 'primary':
         return [...baseStyle, { backgroundColor: colors.primary }];
@@ -152,9 +151,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)',
     elevation: 2,
   },
   small: {

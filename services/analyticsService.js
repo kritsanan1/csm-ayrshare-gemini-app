@@ -1,7 +1,16 @@
-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const ANALYTICS_KEY = 'social_media_analytics';
+const ANALYTICS_KEY = '@analytics_data';
+
+const getDefaultAnalytics = () => ({
+  stats: {
+    totalPosts: 0,
+    totalCharacters: 0,
+    successfulShares: 0,
+    averageCharacters: 0,
+  },
+  events: [],
+});
 
 export const trackPostGeneration = async (prompt, generatedContent) => {
   try {
@@ -13,11 +22,11 @@ export const trackPostGeneration = async (prompt, generatedContent) => {
       contentLength: generatedContent.length,
       timestamp: new Date().toISOString(),
     };
-    
+
     analytics.events.push(event);
     analytics.stats.totalPosts += 1;
     analytics.stats.totalCharacters += generatedContent.length;
-    
+
     await AsyncStorage.setItem(ANALYTICS_KEY, JSON.stringify(analytics));
   } catch (error) {
     console.error('Error tracking post generation:', error);
@@ -34,12 +43,12 @@ export const trackPostShare = async (platform, success) => {
       success,
       timestamp: new Date().toISOString(),
     };
-    
+
     analytics.events.push(event);
     if (success) {
       analytics.stats.successfulShares += 1;
     }
-    
+
     await AsyncStorage.setItem(ANALYTICS_KEY, JSON.stringify(analytics));
   } catch (error) {
     console.error('Error tracking post share:', error);
@@ -49,26 +58,10 @@ export const trackPostShare = async (platform, success) => {
 export const getAnalytics = async () => {
   try {
     const analyticsJson = await AsyncStorage.getItem(ANALYTICS_KEY);
-    return analyticsJson ? JSON.parse(analyticsJson) : {
-      stats: {
-        totalPosts: 0,
-        totalCharacters: 0,
-        successfulShares: 0,
-        averageCharacters: 0,
-      },
-      events: [],
-    };
+    return analyticsJson ? JSON.parse(analyticsJson) : getDefaultAnalytics();
   } catch (error) {
     console.error('Error loading analytics:', error);
-    return {
-      stats: {
-        totalPosts: 0,
-        totalCharacters: 0,
-        successfulShares: 0,
-        averageCharacters: 0,
-      },
-      events: [],
-    };
+    return getDefaultAnalytics();
   }
 };
 

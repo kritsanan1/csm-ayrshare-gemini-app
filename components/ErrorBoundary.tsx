@@ -1,21 +1,21 @@
-
 import React, { Component, ReactNode } from 'react';
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { ThemedText } from './ThemedText';
 import { ThemedView } from './ThemedView';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { ErrorInfo } from 'react';
 
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
-  onError?: (error: Error, errorInfo: any) => void;
+  onError?: (error: Error, errorInfo: ErrorInfo) => void;
 }
 
 interface State {
   hasError: boolean;
   error: Error | null;
-  errorInfo: any;
+  errorInfo: ErrorInfo | null;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error, errorInfo: null };
   }
 
-  componentDidCatch(error: Error, errorInfo: any) {
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     this.setState({
       error,
       errorInfo,
@@ -61,7 +61,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <ThemedText type="title" style={{ textAlign: 'center', marginBottom: 16 }}>
               🚨 Something went wrong
             </ThemedText>
-            
+
             <ThemedText style={{ textAlign: 'center', marginBottom: 20 }}>
               We encountered an unexpected error. Please try again or contact support if the problem persists.
             </ThemedText>
@@ -84,7 +84,7 @@ export class ErrorBoundary extends Component<Props, State> {
                 variant="default"
                 style={{ flex: 1 }}
               />
-              
+
               <Button
                 title="Report Issue"
                 onPress={() => {
