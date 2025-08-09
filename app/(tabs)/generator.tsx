@@ -1,5 +1,4 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { StyleSheet, ScrollView, Alert, View, TouchableOpacity, Modal, FlatList } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -78,9 +77,9 @@ export default function GeneratorScreen() {
     try {
       const platform = platformOptions.find(p => p.id === selectedPlatform);
       const tone = toneOptions.find(t => t.id === selectedTone);
-      
+
       const enhancedPrompt = `Create a ${tone.label.toLowerCase()} social media post for ${platform.label} about: ${prompt}.
-      
+
       Requirements:
       - Keep it under ${platform.limit} characters
       - Make it engaging and shareable
@@ -91,9 +90,9 @@ export default function GeneratorScreen() {
 
       const response = await generateContent(enhancedPrompt);
       setGeneratedPost(response);
-      
+
       await trackPostGeneration(prompt, response);
-      
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       Alert.alert('Error', 'Failed to generate content. Please try again.');
@@ -122,11 +121,11 @@ export default function GeneratorScreen() {
             try {
               await postToSocialMedia(generatedPost);
               await trackPostShare(selectedPlatform, true);
-              
+
               Alert.alert('Success', 'Post shared successfully!');
               setGeneratedPost('');
               setPrompt('');
-              
+
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             } catch (error) {
               await trackPostShare(selectedPlatform, false);
@@ -225,7 +224,7 @@ export default function GeneratorScreen() {
           <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
             ⚙️ Generation Settings
           </ThemedText>
-          
+
           {/* Platform Selection */}
           <View style={styles.optionsContainer}>
             <ThemedText style={[styles.optionLabel, { color: colors.text }]}>Platform:</ThemedText>
@@ -300,7 +299,7 @@ export default function GeneratorScreen() {
                 {includeHashtags ? '✅' : '⬜'} Include Hashtags
               </ThemedText>
             </TouchableOpacity>
-            
+
             <TouchableOpacity
               style={[styles.toggle, { backgroundColor: includeEmojis ? colors.primary + '20' : 'transparent' }]}
               onPress={() => {
@@ -320,7 +319,7 @@ export default function GeneratorScreen() {
           <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
             💭 What would you like to post about?
           </ThemedText>
-          
+
           <Input
             placeholder="e.g., 'Latest AI trends in 2024', 'Weekend motivation for entrepreneurs'"
             value={prompt}
@@ -338,7 +337,7 @@ export default function GeneratorScreen() {
               icon={<ThemedText>📝</ThemedText>}
               style={styles.templateButton}
             />
-            
+
             <Button
               title="Generate Post"
               onPress={handleGenerate}
@@ -356,12 +355,12 @@ export default function GeneratorScreen() {
             <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
               📄 Generated Post
             </ThemedText>
-            
+
             <Card variant="outlined" style={styles.postPreview}>
               <ThemedText style={[styles.postText, { color: colors.text }]}>
                 {generatedPost}
               </ThemedText>
-              
+
               <View style={styles.postMeta}>
                 <ThemedText style={[styles.characterCount, { 
                   color: generatedPost.length > getCharacterLimit() ? colors.danger : colors.textSecondary 
@@ -391,7 +390,7 @@ export default function GeneratorScreen() {
                 icon={<ThemedText>📋</ThemedText>}
                 size="small"
               />
-              
+
               <Button
                 title="Share"
                 onPress={handleShare}
@@ -399,7 +398,7 @@ export default function GeneratorScreen() {
                 icon={<ThemedText>📤</ThemedText>}
                 size="small"
               />
-              
+
               <Button
                 title="Save Draft"
                 onPress={handleSaveDraft}
@@ -436,7 +435,7 @@ export default function GeneratorScreen() {
               {showDrafts ? '▲' : '▼'}
             </ThemedText>
           </TouchableOpacity>
-          
+
           {showDrafts && drafts.length > 0 && (
             <FlatList
               data={drafts.slice(0, 3)}
@@ -477,14 +476,14 @@ export default function GeneratorScreen() {
                       <ThemedText style={{ color: colors.danger }}>🗑️</ThemedText>
                     </TouchableOpacity>
                   </View>
-                  
+
                   <ThemedText 
                     style={[styles.draftPreview, { color: colors.textSecondary }]}
                     numberOfLines={2}
                   >
                     {item.content}
                   </ThemedText>
-                  
+
                   <ThemedText style={[styles.draftDate, { color: colors.textSecondary }]}>
                     {new Date(item.createdAt).toLocaleDateString()}
                   </ThemedText>
@@ -511,7 +510,7 @@ export default function GeneratorScreen() {
                 <ThemedText style={{ color: colors.textSecondary, fontSize: 24 }}>×</ThemedText>
               </TouchableOpacity>
             </View>
-            
+
             <FlatList
               data={templates}
               keyExtractor={(item) => item.id}

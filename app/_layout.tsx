@@ -1,14 +1,15 @@
-import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useCallback } from 'react';
 import 'react-native-reanimated/lib/reanimated2/core/Animated';
 
 import { useColorScheme } from '@/hooks/useColorScheme';
-import { ThemeProvider } from '@/components/ThemeProvider';
+import { ThemeProvider as CustomThemeProvider } from '@/components/ThemeProvider';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { analyzeBundleSize, cleanupMemory } from '@/utils/performance';
 import { logger, validateEnvVars } from '@/utils/debugUtils';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -20,15 +21,34 @@ export default function RootLayout() {
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
-  useEffect(() => {
+  const initializeApp = useCallback(async () => {
     if (loaded) {
-      SplashScreen.hideAsync();
-      // Validate environment variables in development
-      if (__DEV__) {
-        validateEnvVars();
-      }
+      // Validate environment variables
+      validateEnvVars();
+
+      // Analyze bundle size in development
+      analyzeBundleSize();
+
+      await SplashScreen.hideAsync();
+      logger.info('App initialized successfully');
     }
   }, [loaded]);
+
+  useEffect(() => {
+    initializeApp();
+  }, [initializeApp]);
+
+  // Cleanup on app background/foreground
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (__DEV__) {
+        cleanupMemory();
+      }
+    }, 60000); // Every minute in development
+
+    return () => clearInterval(interval);
+  }, []);
+
 
   if (!loaded) {
     return null;
@@ -41,13 +61,13 @@ export default function RootLayout() {
 
   return (
     <ErrorBoundary onError={handleError}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <CustomThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="+not-found" />
         </Stack>
         <StatusBar style="auto" />
-      </ThemeProvider>
+      </CustomThemeProvider>
     </ErrorBoundary>
   );
 }
