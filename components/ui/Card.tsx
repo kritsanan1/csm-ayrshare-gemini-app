@@ -21,28 +21,33 @@ export const Card: React.FC<CardProps> = ({
   const getCardStyle = () => {
     const baseStyle = {
       backgroundColor: colors.card,
-      borderRadius: 16,
-      padding: 16,
+      borderRadius: 20,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: colors.borderLight,
     };
 
     switch (variant) {
       case 'elevated':
         return {
           ...baseStyle,
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
-          elevation: 8,
+          backgroundColor: colors.cardElevated,
+          boxShadow: '0 8px 25px rgba(0, 0, 0, 0.12), 0 4px 12px rgba(0, 0, 0, 0.08)',
+          elevation: 12,
+          borderWidth: 0,
         };
       case 'outlined':
         return {
           ...baseStyle,
-          borderWidth: 1,
+          backgroundColor: 'transparent',
+          borderWidth: 2,
           borderColor: colors.border,
         };
       default:
         return {
           ...baseStyle,
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.1)',
-          elevation: 2,
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04)',
+          elevation: 4,
         };
     }
   };

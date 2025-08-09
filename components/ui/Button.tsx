@@ -44,9 +44,15 @@ export const Button: React.FC<ButtonProps> = ({
 
     switch (variant) {
       case 'primary':
-        return [...baseStyle, { backgroundColor: colors.primary }];
+        return [...baseStyle, { 
+          backgroundColor: colors.primary,
+          borderWidth: 0,
+        }];
       case 'secondary':
-        return [...baseStyle, { backgroundColor: colors.secondary }];
+        return [...baseStyle, { 
+          backgroundColor: colors.secondary,
+          borderWidth: 0,
+        }];
       case 'outline':
         return [...baseStyle, { 
           backgroundColor: 'transparent', 
@@ -54,9 +60,15 @@ export const Button: React.FC<ButtonProps> = ({
           borderColor: colors.primary 
         }];
       case 'ghost':
-        return [...baseStyle, { backgroundColor: 'transparent' }];
+        return [...baseStyle, { 
+          backgroundColor: colors.highlight,
+          borderWidth: 0,
+        }];
       case 'danger':
-        return [...baseStyle, { backgroundColor: colors.danger }];
+        return [...baseStyle, { 
+          backgroundColor: colors.danger,
+          borderWidth: 0,
+        }];
       default:
         return [...baseStyle, { backgroundColor: colors.primary }];
     }
@@ -109,26 +121,27 @@ export const Button: React.FC<ButtonProps> = ({
         colors={colors.gradient}
         style={[
           ...getButtonStyle(),
+          { borderWidth: 0 },
           style,
         ]}
         start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
+        end={{ x: 1, y: 1 }}
       >
         <TouchableOpacity
           style={styles.gradientButton}
           onPress={handlePress}
           disabled={disabled || loading}
-          activeOpacity={0.8}
+          activeOpacity={0.85}
         >
           {loading ? (
-            <ActivityIndicator color={colors.surface} size="small" />
+            <ActivityIndicator color="white" size="small" />
           ) : (
             <>
               {icon && <>{icon}</>}
               <ThemedText
                 style={[
                   styles.text,
-                  { color: colors.surface },
+                  { color: 'white' },
                   icon && styles.textWithIcon,
                   textStyle,
                 ]}
@@ -150,34 +163,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 12,
-    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.1)',
-    elevation: 2,
+    borderRadius: 16,
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05)',
+    elevation: 4,
   },
   small: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    minHeight: 36,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    minHeight: 40,
   },
   medium: {
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    minHeight: 48,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    minHeight: 52,
   },
   large: {
-    paddingVertical: 16,
-    paddingHorizontal: 32,
-    minHeight: 56,
+    paddingVertical: 18,
+    paddingHorizontal: 36,
+    minHeight: 60,
   },
   disabled: {
     opacity: 0.5,
   },
   text: {
-    fontWeight: '600',
+    fontWeight: '700',
     fontSize: 16,
+    letterSpacing: 0.5,
   },
   textWithIcon: {
-    marginLeft: 8,
+    marginLeft: 10,
   },
   gradientButton: {
     flex: 1,
