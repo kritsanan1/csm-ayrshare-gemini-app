@@ -1,30 +1,68 @@
 
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, TextInput, TouchableOpacity, Alert, ScrollView, ActivityIndicator, FlatList } from 'react-native';
+import { StyleSheet, ScrollView, Alert, View, TouchableOpacity, Modal, FlatList } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
+import { Share } from 'react-native';
+
 import { ThemedText } from '@/components/ThemedText';
 import { ThemedView } from '@/components/ThemedView';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { useTheme } from '@/components/ThemeProvider';
+
 import { generateContent } from '@/services/geminiService';
 import { postToSocialMedia } from '@/services/ayrshareService';
 import { saveDraft, getDrafts, deleteDraft } from '@/services/draftService';
+import { trackPostGeneration, trackPostShare } from '@/services/analyticsService';
+import { getTemplates, fillTemplate } from '@/services/templateService';
+
+const toneOptions = [
+  { id: 'professional', label: 'Professional', icon: '💼' },
+  { id: 'casual', label: 'Casual', icon: '😊' },
+  { id: 'humorous', label: 'Humorous', icon: '😄' },
+  { id: 'inspirational', label: 'Inspirational', icon: '✨' },
+  { id: 'educational', label: 'Educational', icon: '📚' },
+];
+
+const platformOptions = [
+  { id: 'twitter', label: 'Twitter', limit: 280 },
+  { id: 'linkedin', label: 'LinkedIn', limit: 3000 },
+  { id: 'facebook', label: 'Facebook', limit: 2000 },
+  { id: 'instagram', label: 'Instagram', limit: 2200 },
+];
 
 export default function GeneratorScreen() {
+  const { colors } = useTheme();
   const [prompt, setPrompt] = useState('');
   const [generatedPost, setGeneratedPost] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const [drafts, setDrafts] = useState([]);
+  const [templates, setTemplates] = useState([]);
   const [showDrafts, setShowDrafts] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [selectedTone, setSelectedTone] = useState('professional');
+  const [selectedPlatform, setSelectedPlatform] = useState('twitter');
+  const [includeHashtags, setIncludeHashtags] = useState(true);
+  const [includeEmojis, setIncludeEmojis] = useState(true);
 
   useEffect(() => {
-    loadDrafts();
+    loadData();
   }, []);
 
-  const loadDrafts = async () => {
+  const loadData = async () => {
     try {
-      const savedDrafts = await getDrafts();
+      const [savedDrafts, savedTemplates] = await Promise.all([
+        getDrafts(),
+        getTemplates()
+      ]);
       setDrafts(savedDrafts);
+      setTemplates(savedTemplates);
     } catch (error) {
-      console.error('Error loading drafts:', error);
+      console.error('Error loading data:', error);
     }
   };
 
@@ -35,13 +73,32 @@ export default function GeneratorScreen() {
     }
 
     setIsGenerating(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
     try {
-      const enhancedPrompt = `Create a social media post about: ${prompt}. Make it engaging, include relevant hashtags, and keep it under 280 characters.`;
+      const platform = platformOptions.find(p => p.id === selectedPlatform);
+      const tone = toneOptions.find(t => t.id === selectedTone);
+      
+      const enhancedPrompt = `Create a ${tone.label.toLowerCase()} social media post for ${platform.label} about: ${prompt}.
+      
+      Requirements:
+      - Keep it under ${platform.limit} characters
+      - Make it engaging and shareable
+      ${includeHashtags ? '- Include relevant hashtags' : '- Do not include hashtags'}
+      ${includeEmojis ? '- Use appropriate emojis' : '- Do not use emojis'}
+      - Match the ${tone.label.toLowerCase()} tone perfectly
+      - Optimize for ${platform.label} audience`;
+
       const response = await generateContent(enhancedPrompt);
       setGeneratedPost(response);
+      
+      await trackPostGeneration(prompt, response);
+      
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       Alert.alert('Error', 'Failed to generate content. Please try again.');
       console.error('Generation error:', error);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setIsGenerating(false);
     }
@@ -55,7 +112,7 @@ export default function GeneratorScreen() {
 
     Alert.alert(
       'Confirm Post',
-      'Are you sure you want to post this to your social media accounts?',
+      `Are you sure you want to post this to your social media accounts?`,
       [
         { text: 'Cancel', style: 'cancel' },
         { 
@@ -64,12 +121,18 @@ export default function GeneratorScreen() {
             setIsPosting(true);
             try {
               await postToSocialMedia(generatedPost);
+              await trackPostShare(selectedPlatform, true);
+              
               Alert.alert('Success', 'Post shared successfully!');
               setGeneratedPost('');
               setPrompt('');
+              
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             } catch (error) {
+              await trackPostShare(selectedPlatform, false);
               Alert.alert('Error', 'Failed to post. Please try again.');
               console.error('Posting error:', error);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             } finally {
               setIsPosting(false);
             }
@@ -77,6 +140,27 @@ export default function GeneratorScreen() {
         }
       ]
     );
+  };
+
+  const handleCopy = async () => {
+    if (generatedPost) {
+      await Clipboard.setStringAsync(generatedPost);
+      Alert.alert('Copied', 'Post copied to clipboard!');
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  };
+
+  const handleShare = async () => {
+    if (generatedPost) {
+      try {
+        await Share.share({
+          message: generatedPost,
+          title: 'Generated Social Media Post',
+        });
+      } catch (error) {
+        console.error('Share error:', error);
+      }
+    }
   };
 
   const handleSaveDraft = async () => {
@@ -96,7 +180,8 @@ export default function GeneratorScreen() {
             try {
               await saveDraft(title, generatedPost);
               Alert.alert('Success', 'Draft saved successfully!');
-              loadDrafts();
+              loadData();
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             } catch (error) {
               Alert.alert('Error', 'Failed to save draft');
             }
@@ -108,168 +193,352 @@ export default function GeneratorScreen() {
     );
   };
 
-  const handleLoadDraft = (draft) => {
-    setGeneratedPost(draft.content);
-    setShowDrafts(false);
+  const handleUseTemplate = (template) => {
+    setShowTemplates(false);
+    // For now, just set the template as the prompt
+    // In a full implementation, you'd show a form to fill variables
+    setPrompt(template.template);
   };
 
-  const handleDeleteDraft = async (draftId) => {
-    Alert.alert(
-      'Delete Draft',
-      'Are you sure you want to delete this draft?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteDraft(draftId);
-              loadDrafts();
-              Alert.alert('Success', 'Draft deleted successfully!');
-            } catch (error) {
-              Alert.alert('Error', 'Failed to delete draft');
-            }
-          }
-        }
-      ]
-    );
+  const getCharacterLimit = () => {
+    const platform = platformOptions.find(p => p.id === selectedPlatform);
+    return platform ? platform.limit : 280;
   };
-
-  const renderDraft = ({ item }) => (
-    <ThemedView style={styles.draftItem}>
-      <TouchableOpacity 
-        style={styles.draftContent}
-        onPress={() => handleLoadDraft(item)}
-      >
-        <ThemedText style={styles.draftTitle}>{item.title}</ThemedText>
-        <ThemedText style={styles.draftPreview} numberOfLines={2}>
-          {item.content}
-        </ThemedText>
-        <ThemedText style={styles.draftDate}>
-          {new Date(item.createdAt).toLocaleDateString()}
-        </ThemedText>
-      </TouchableOpacity>
-      <TouchableOpacity 
-        style={styles.deleteButton}
-        onPress={() => handleDeleteDraft(item.id)}
-      >
-        <ThemedText style={styles.deleteButtonText}>×</ThemedText>
-      </TouchableOpacity>
-    </ThemedView>
-  );
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={[styles.container, { backgroundColor: colors.background }]}>
+      <LinearGradient
+        colors={[colors.primary + '20', colors.background]}
+        style={styles.header}
+      >
+        <ThemedText type="title" style={[styles.title, { color: colors.text }]}>
+          AI Post Generator 🤖
+        </ThemedText>
+        <ThemedText style={[styles.subtitle, { color: colors.textSecondary }]}>
+          Create engaging content with advanced AI
+        </ThemedText>
+      </LinearGradient>
+
       <ThemedView style={styles.content}>
-        <ThemedText type="title" style={styles.title}>AI Post Generator</ThemedText>
-        
-        <ThemedView style={styles.section}>
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            What would you like to post about?
+        {/* Settings Section */}
+        <Card variant="elevated" style={styles.settingsCard}>
+          <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+            ⚙️ Generation Settings
           </ThemedText>
           
-          <TextInput
-            style={styles.input}
-            placeholder="e.g., 'Latest AI trends', 'Weekend motivation', 'Product launch'"
+          {/* Platform Selection */}
+          <View style={styles.optionsContainer}>
+            <ThemedText style={[styles.optionLabel, { color: colors.text }]}>Platform:</ThemedText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
+              {platformOptions.map((platform) => (
+                <TouchableOpacity
+                  key={platform.id}
+                  style={[
+                    styles.optionChip,
+                    {
+                      backgroundColor: selectedPlatform === platform.id ? colors.primary : colors.surface,
+                      borderColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => {
+                    setSelectedPlatform(platform.id);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                >
+                  <ThemedText style={{
+                    color: selectedPlatform === platform.id ? colors.surface : colors.text,
+                    fontWeight: selectedPlatform === platform.id ? '600' : '400',
+                  }}>
+                    {platform.label}
+                  </ThemedText>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Tone Selection */}
+          <View style={styles.optionsContainer}>
+            <ThemedText style={[styles.optionLabel, { color: colors.text }]}>Tone:</ThemedText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
+              {toneOptions.map((tone) => (
+                <TouchableOpacity
+                  key={tone.id}
+                  style={[
+                    styles.optionChip,
+                    {
+                      backgroundColor: selectedTone === tone.id ? colors.secondary : colors.surface,
+                      borderColor: colors.border,
+                    }
+                  ]}
+                  onPress={() => {
+                    setSelectedTone(tone.id);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                >
+                  <ThemedText style={{ marginRight: 4 }}>{tone.icon}</ThemedText>
+                  <ThemedText style={{
+                    color: selectedTone === tone.id ? colors.surface : colors.text,
+                    fontWeight: selectedTone === tone.id ? '600' : '400',
+                  }}>
+                    {tone.label}
+                  </ThemedText>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Options */}
+          <View style={styles.togglesContainer}>
+            <TouchableOpacity
+              style={[styles.toggle, { backgroundColor: includeHashtags ? colors.primary + '20' : 'transparent' }]}
+              onPress={() => {
+                setIncludeHashtags(!includeHashtags);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+            >
+              <ThemedText style={{ color: colors.text }}>
+                {includeHashtags ? '✅' : '⬜'} Include Hashtags
+              </ThemedText>
+            </TouchableOpacity>
+            
+            <TouchableOpacity
+              style={[styles.toggle, { backgroundColor: includeEmojis ? colors.primary + '20' : 'transparent' }]}
+              onPress={() => {
+                setIncludeEmojis(!includeEmojis);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+            >
+              <ThemedText style={{ color: colors.text }}>
+                {includeEmojis ? '✅' : '⬜'} Include Emojis
+              </ThemedText>
+            </TouchableOpacity>
+          </View>
+        </Card>
+
+        {/* Input Section */}
+        <Card variant="elevated" style={styles.inputCard}>
+          <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+            💭 What would you like to post about?
+          </ThemedText>
+          
+          <Input
+            placeholder="e.g., 'Latest AI trends in 2024', 'Weekend motivation for entrepreneurs'"
             value={prompt}
             onChangeText={setPrompt}
             multiline
             numberOfLines={3}
-            placeholderTextColor="#666"
+            maxLength={500}
           />
-          
-          <TouchableOpacity 
-            style={[styles.button, styles.generateButton]}
-            onPress={handleGenerate}
-            disabled={isGenerating}
-          >
-            {isGenerating ? (
-              <ActivityIndicator color="white" size="small" />
-            ) : (
-              <ThemedText style={styles.buttonText}>Generate Post</ThemedText>
-            )}
-          </TouchableOpacity>
-        </ThemedView>
 
+          <View style={styles.buttonRow}>
+            <Button
+              title="Use Template"
+              onPress={() => setShowTemplates(true)}
+              variant="outline"
+              icon={<ThemedText>📝</ThemedText>}
+              style={styles.templateButton}
+            />
+            
+            <Button
+              title="Generate Post"
+              onPress={handleGenerate}
+              loading={isGenerating}
+              gradient
+              icon={<ThemedText>✨</ThemedText>}
+              style={styles.generateButton}
+            />
+          </View>
+        </Card>
+
+        {/* Generated Content */}
         {generatedPost ? (
-          <ThemedView style={styles.section}>
-            <ThemedText type="subtitle" style={styles.sectionTitle}>
-              Generated Post
+          <Card variant="elevated" style={styles.outputCard}>
+            <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+              📄 Generated Post
             </ThemedText>
             
-            <ThemedView style={styles.postPreview}>
-              <ThemedText style={styles.postText}>{generatedPost}</ThemedText>
-            </ThemedView>
-            
-            <TextInput
-              style={styles.editInput}
+            <Card variant="outlined" style={styles.postPreview}>
+              <ThemedText style={[styles.postText, { color: colors.text }]}>
+                {generatedPost}
+              </ThemedText>
+              
+              <View style={styles.postMeta}>
+                <ThemedText style={[styles.characterCount, { 
+                  color: generatedPost.length > getCharacterLimit() ? colors.danger : colors.textSecondary 
+                }]}>
+                  {generatedPost.length}/{getCharacterLimit()} characters
+                </ThemedText>
+                <ThemedText style={[styles.platformLabel, { color: colors.textSecondary }]}>
+                  {platformOptions.find(p => p.id === selectedPlatform)?.label}
+                </ThemedText>
+              </View>
+            </Card>
+
+            <Input
+              label="Edit your post:"
               value={generatedPost}
               onChangeText={setGeneratedPost}
               multiline
               numberOfLines={4}
-              placeholder="Edit your post here..."
-              placeholderTextColor="#666"
+              maxLength={getCharacterLimit()}
             />
-            
-            <ThemedView style={styles.buttonRow}>
-              <TouchableOpacity 
-                style={[styles.button, styles.draftButton]}
-                onPress={handleSaveDraft}
-              >
-                <ThemedText style={styles.buttonText}>Save Draft</ThemedText>
-              </TouchableOpacity>
+
+            <View style={styles.actionButtons}>
+              <Button
+                title="Copy"
+                onPress={handleCopy}
+                variant="outline"
+                icon={<ThemedText>📋</ThemedText>}
+                size="small"
+              />
               
-              <TouchableOpacity 
-                style={[styles.button, styles.postButton]}
-                onPress={handlePost}
-                disabled={isPosting}
-              >
-                {isPosting ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <ThemedText style={styles.buttonText}>Post to Social Media</ThemedText>
-                )}
-              </TouchableOpacity>
-            </ThemedView>
-          </ThemedView>
+              <Button
+                title="Share"
+                onPress={handleShare}
+                variant="outline"
+                icon={<ThemedText>📤</ThemedText>}
+                size="small"
+              />
+              
+              <Button
+                title="Save Draft"
+                onPress={handleSaveDraft}
+                variant="outline"
+                icon={<ThemedText>💾</ThemedText>}
+                size="small"
+              />
+            </View>
+
+            <Button
+              title="Post to Social Media"
+              onPress={handlePost}
+              loading={isPosting}
+              gradient
+              icon={<ThemedText>🚀</ThemedText>}
+              size="large"
+            />
+          </Card>
         ) : null}
 
-        <ThemedView style={styles.section}>
-          <TouchableOpacity 
-            style={styles.draftsToggle}
-            onPress={() => setShowDrafts(!showDrafts)}
+        {/* Drafts Section */}
+        <Card variant="elevated" style={styles.draftsCard}>
+          <TouchableOpacity
+            style={styles.sectionHeader}
+            onPress={() => {
+              setShowDrafts(!showDrafts);
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            }}
           >
-            <ThemedText type="subtitle" style={styles.sectionTitle}>
-              Saved Drafts ({drafts.length})
+            <ThemedText type="subtitle" style={[styles.sectionTitle, { color: colors.text }]}>
+              📁 Saved Drafts ({drafts.length})
             </ThemedText>
-            <ThemedText style={styles.toggleText}>
+            <ThemedText style={[styles.toggleIcon, { color: colors.textSecondary }]}>
               {showDrafts ? '▲' : '▼'}
             </ThemedText>
           </TouchableOpacity>
           
-          {showDrafts && (
+          {showDrafts && drafts.length > 0 && (
             <FlatList
-              data={drafts}
-              renderItem={renderDraft}
+              data={drafts.slice(0, 3)}
               keyExtractor={(item) => item.id}
-              style={styles.draftsList}
-              showsVerticalScrollIndicator={false}
-              ListEmptyComponent={
-                <ThemedText style={styles.emptyText}>No drafts saved yet</ThemedText>
-              }
+              renderItem={({ item }) => (
+                <Card 
+                  variant="outlined" 
+                  style={styles.draftItem}
+                  onPress={() => {
+                    setGeneratedPost(item.content);
+                    setShowDrafts(false);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                >
+                  <View style={styles.draftHeader}>
+                    <ThemedText style={[styles.draftTitle, { color: colors.text }]}>
+                      {item.title}
+                    </ThemedText>
+                    <TouchableOpacity
+                      onPress={() => {
+                        Alert.alert(
+                          'Delete Draft',
+                          'Are you sure?',
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Delete',
+                              style: 'destructive',
+                              onPress: async () => {
+                                await deleteDraft(item.id);
+                                loadData();
+                              }
+                            }
+                          ]
+                        );
+                      }}
+                    >
+                      <ThemedText style={{ color: colors.danger }}>🗑️</ThemedText>
+                    </TouchableOpacity>
+                  </View>
+                  
+                  <ThemedText 
+                    style={[styles.draftPreview, { color: colors.textSecondary }]}
+                    numberOfLines={2}
+                  >
+                    {item.content}
+                  </ThemedText>
+                  
+                  <ThemedText style={[styles.draftDate, { color: colors.textSecondary }]}>
+                    {new Date(item.createdAt).toLocaleDateString()}
+                  </ThemedText>
+                </Card>
+              )}
             />
           )}
-        </ThemedView>
-
-        <ThemedView style={styles.tipsSection}>
-          <ThemedText type="subtitle" style={styles.sectionTitle}>Tips</ThemedText>
-          <ThemedText style={styles.tipText}>• Be specific with your prompts</ThemedText>
-          <ThemedText style={styles.tipText}>• Mention your target audience</ThemedText>
-          <ThemedText style={styles.tipText}>• Include the tone you want (professional, casual, funny)</ThemedText>
-          <ThemedText style={styles.tipText}>• You can edit the generated post before sharing</ThemedText>
-        </ThemedView>
+        </Card>
       </ThemedView>
+
+      {/* Templates Modal */}
+      <Modal
+        visible={showTemplates}
+        animationType="slide"
+        transparent
+      >
+        <View style={styles.modalOverlay}>
+          <Card variant="elevated" style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <ThemedText type="subtitle" style={{ color: colors.text }}>
+                📝 Choose Template
+              </ThemedText>
+              <TouchableOpacity onPress={() => setShowTemplates(false)}>
+                <ThemedText style={{ color: colors.textSecondary, fontSize: 24 }}>×</ThemedText>
+              </TouchableOpacity>
+            </View>
+            
+            <FlatList
+              data={templates}
+              keyExtractor={(item) => item.id}
+              renderItem={({ item }) => (
+                <Card
+                  variant="outlined"
+                  style={styles.templateItem}
+                  onPress={() => handleUseTemplate(item)}
+                >
+                  <ThemedText style={[styles.templateTitle, { color: colors.text }]}>
+                    {item.title}
+                  </ThemedText>
+                  <ThemedText
+                    style={[styles.templatePreview, { color: colors.textSecondary }]}
+                    numberOfLines={3}
+                  >
+                    {item.template}
+                  </ThemedText>
+                  <ThemedText style={[styles.templateCategory, { color: colors.primary }]}>
+                    {item.category}
+                  </ThemedText>
+                </Card>
+              )}
+            />
+          </Card>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -278,142 +547,166 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  content: {
-    padding: 20,
+  header: {
+    paddingTop: 60,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    alignItems: 'center',
   },
   title: {
-    textAlign: 'center',
-    marginBottom: 30,
+    fontSize: 28,
+    fontWeight: 'bold',
+    marginBottom: 8,
   },
-  section: {
-    marginBottom: 30,
+  subtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  content: {
+    padding: 20,
+    backgroundColor: 'transparent',
+  },
+  settingsCard: {
+    marginBottom: 20,
   },
   sectionTitle: {
-    marginBottom: 15,
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 16,
   },
-  input: {
+  optionsContainer: {
+    marginBottom: 16,
+  },
+  optionLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  optionsScroll: {
+    flexDirection: 'row',
+  },
+  optionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    minHeight: 80,
-    textAlignVertical: 'top',
-    marginBottom: 15,
+    marginRight: 8,
   },
-  editInput: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    minHeight: 100,
-    textAlignVertical: 'top',
-    marginBottom: 15,
-    marginTop: 10,
+  togglesContainer: {
+    flexDirection: 'row',
+    gap: 12,
   },
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 24,
+  toggle: {
+    flex: 1,
+    padding: 12,
     borderRadius: 8,
     alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
   },
-  generateButton: {
-    backgroundColor: '#007AFF',
-  },
-  postButton: {
-    backgroundColor: '#34C759',
-  },
-  buttonText: {
-    color: 'white',
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  postPreview: {
-    backgroundColor: '#f8f9fa',
-    padding: 15,
-    borderRadius: 8,
-    borderLeftWidth: 4,
-    borderLeftColor: '#007AFF',
-  },
-  postText: {
-    fontSize: 16,
-    lineHeight: 22,
-  },
-  tipsSection: {
-    backgroundColor: '#f8f9fa',
-    padding: 15,
-    borderRadius: 8,
-    marginTop: 20,
-  },
-  tipText: {
-    fontSize: 14,
-    marginBottom: 5,
-    opacity: 0.8,
+  inputCard: {
+    marginBottom: 20,
   },
   buttonRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 12,
   },
-  draftButton: {
-    backgroundColor: '#FF9500',
+  templateButton: {
     flex: 1,
   },
-  draftsToggle: {
+  generateButton: {
+    flex: 2,
+  },
+  outputCard: {
+    marginBottom: 20,
+  },
+  postPreview: {
+    marginBottom: 16,
+  },
+  postText: {
+    fontSize: 16,
+    lineHeight: 24,
+    marginBottom: 12,
+  },
+  postMeta: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
   },
-  toggleText: {
-    fontSize: 18,
-    opacity: 0.6,
+  characterCount: {
+    fontSize: 12,
+    fontWeight: '600',
   },
-  draftsList: {
-    maxHeight: 300,
+  platformLabel: {
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  actionButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 16,
+  },
+  draftsCard: {
+    marginBottom: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  toggleIcon: {
+    fontSize: 16,
   },
   draftItem: {
-    flexDirection: 'row',
-    backgroundColor: '#f8f9fa',
-    borderRadius: 8,
-    marginBottom: 10,
-    overflow: 'hidden',
+    marginBottom: 8,
   },
-  draftContent: {
-    flex: 1,
-    padding: 12,
+  draftHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
   },
   draftTitle: {
+    fontSize: 14,
     fontWeight: '600',
-    marginBottom: 4,
   },
   draftPreview: {
-    fontSize: 14,
-    opacity: 0.7,
+    fontSize: 12,
     marginBottom: 4,
   },
   draftDate: {
-    fontSize: 12,
-    opacity: 0.5,
+    fontSize: 10,
   },
-  deleteButton: {
-    backgroundColor: '#FF3B30',
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    maxHeight: '80%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    width: 40,
+    marginBottom: 16,
   },
-  deleteButtonText: {
-    color: 'white',
-    fontSize: 20,
-    fontWeight: 'bold',
+  templateItem: {
+    marginBottom: 8,
   },
-  emptyText: {
-    textAlign: 'center',
-    opacity: 0.5,
-    fontStyle: 'italic',
-    marginTop: 20,
+  templateTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  templatePreview: {
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  templateCategory: {
+    fontSize: 10,
+    textTransform: 'uppercase',
+    fontWeight: '600',
   },
 });
